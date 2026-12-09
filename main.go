@@ -35,6 +35,7 @@ func main() {
 	// Tool 1: get_jira_issue
 	getIssueTool := mcp.NewTool("get_jira_issue",
 		mcp.WithDescription("Fetch details of a Jira issue by its key (e.g. 'PROJ-123') or full URL (e.g. 'https://your-domain.atlassian.net/browse/PROJ-123')."),
+		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithString("issue",
 			mcp.Required(),
 			mcp.Description("The Jira issue key (e.g. 'PROJ-123') or full browser URL."),
@@ -45,6 +46,7 @@ func main() {
 	// Tool 2: search_jira_issues
 	searchTool := mcp.NewTool("search_jira_issues",
 		mcp.WithDescription("Search Jira issues using JQL (Jira Query Language). E.g. 'project = PROJ AND statusCategory != Done ORDER BY updated DESC'."),
+		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithString("jql",
 			mcp.Required(),
 			mcp.Description("The JQL query string to execute."),
@@ -54,6 +56,8 @@ func main() {
 		),
 	)
 	mcpServer.AddTool(searchTool, handleSearchJiraIssues)
+
+	registerWriteTools(mcpServer)
 
 	if err := server.ServeStdio(mcpServer); err != nil {
 		fmt.Fprintf(os.Stderr, "MCP server stdio error: %v\n", err)
@@ -158,6 +162,12 @@ func handleGetJiraIssue(ctx context.Context, req mcp.CallToolRequest) (*mcp.Call
 	if !issue.Updated.IsZero() {
 		sb.WriteString(fmt.Sprintf("| **Updated** | %s |\n", issue.Updated.Format("2006-01-02 15:04:05 MST")))
 	}
+	if len(issue.Labels) > 0 {
+		sb.WriteString(fmt.Sprintf("| **Labels** | %s |\n", strings.Join(issue.Labels, ", ")))
+	}
+	if issue.Parent != nil {
+		sb.WriteString(fmt.Sprintf("| **Parent** | %s |\n", formatIssueRef(*issue.Parent)))
+	}
 	sb.WriteString("\n## Description\n\n")
 	if strings.TrimSpace(issue.Description) != "" {
 		sb.WriteString(issue.Description)
@@ -165,6 +175,22 @@ func handleGetJiraIssue(ctx context.Context, req mcp.CallToolRequest) (*mcp.Call
 		sb.WriteString("_No description provided._")
 	}
 	sb.WriteString("\n\n")
+
+	if len(issue.Subtasks) > 0 {
+		sb.WriteString("## Subtasks\n\n")
+		for _, st := range issue.Subtasks {
+			sb.WriteString(fmt.Sprintf("- %s\n", formatIssueRef(st)))
+		}
+		sb.WriteString("\n")
+	}
+
+	if len(issue.Links) > 0 {
+		sb.WriteString("## Linked issues\n\n")
+		for _, l := range issue.Links {
+			sb.WriteString(fmt.Sprintf("- %s %s\n", l.Relationship, formatIssueRef(l.Issue)))
+		}
+		sb.WriteString("\n")
+	}
 
 	if len(issue.Comments) > 0 {
 		sb.WriteString("## Comments\n\n")
@@ -223,6 +249,10 @@ func handleSearchJiraIssues(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	}
 
 	return mcp.NewToolResultText(sb.String()), nil
+}
+
+func formatIssueRef(r jira.IssueRef) string {
+	return fmt.Sprintf("%s %s [%s]", r.Key, sanitizeSummary(r.Summary), r.Status)
 }
 
 func defaultVal(val, def string) string {

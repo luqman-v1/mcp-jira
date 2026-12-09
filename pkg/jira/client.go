@@ -1,9 +1,9 @@
 package jira
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -35,7 +35,7 @@ func NewClient(rawURL, email, token string) *Client {
 	}
 }
 
-// ExtractIssueKey extracts a Jira issue key (e.g. SBPD-38292) from either a key or a URL.
+// ExtractIssueKey extracts a Jira issue key (e.g. PROJ-38292) from either a key or a URL.
 func ExtractIssueKey(input string) (string, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
@@ -58,31 +58,14 @@ func (c *Client) GetIssue(ctx context.Context, issueKeyOrURL string) (*Issue, er
 		return nil, fmt.Errorf("extract issue key: %w", err)
 	}
 
-	reqURL := fmt.Sprintf("%s/rest/api/2/issue/%s?expand=renderedFields", c.baseURL, url.PathEscape(key))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-
-	c.setAuthHeaders(req)
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
+	var raw rawIssueResponse
+	err = c.do(ctx, http.MethodGet, "/rest/api/2/issue/"+url.PathEscape(key)+"?expand=renderedFields", nil, &raw)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
 		return nil, fmt.Errorf("issue %s not found (HTTP 404)", key)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("jira returned HTTP %d for issue %s", resp.StatusCode, key)
-	}
-
-	var raw rawIssueResponse
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+	if err != nil {
+		return nil, fmt.Errorf("get issue %s: %w", key, err)
 	}
 
 	issue := &Issue{
@@ -103,6 +86,16 @@ func (c *Client) GetIssue(ctx context.Context, issueKeyOrURL string) (*Issue, er
 	if raw.Fields.Reporter != nil {
 		issue.Reporter = raw.Fields.Reporter.DisplayName
 	}
+	issue.Labels = raw.Fields.Labels
+	if raw.Fields.Parent != nil {
+		issue.Parent = &IssueRef{
+			Key:     raw.Fields.Parent.Key,
+			Summary: raw.Fields.Parent.Fields.Summary,
+			Status:  raw.Fields.Parent.Fields.Status.Name,
+		}
+	}
+	issue.Subtasks = parseSubtasks(raw.Fields.Subtasks)
+	issue.Links = parseLinks(raw.Fields.IssueLinks)
 
 	for _, cmt := range raw.Fields.Comment.Comments {
 		issue.Comments = append(issue.Comments, Comment{
@@ -124,41 +117,16 @@ func (c *Client) SearchIssues(ctx context.Context, jql string, limit int) ([]Sea
 		limit = 50
 	}
 
-	// Try POST /rest/api/2/search/jql first (Jira Cloud standard)
-	reqURL := fmt.Sprintf("%s/rest/api/2/search/jql", c.baseURL)
+	// POST /rest/api/2/search/jql is the Jira Cloud search endpoint.
 	payload := map[string]interface{}{
 		"jql":        jql,
 		"maxResults": limit,
 		"fields":     []string{"summary", "status", "issuetype", "assignee", "priority", "updated"},
 	}
 
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("marshal search payload: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, fmt.Errorf("create search request: %w", err)
-	}
-
-	c.setAuthHeaders(req)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("execute search request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("jira search returned HTTP %d", resp.StatusCode)
-	}
-
 	var searchResp rawSearchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&searchResp); err != nil {
-		return nil, fmt.Errorf("decode search response: %w", err)
+	if err := c.do(ctx, http.MethodPost, "/rest/api/2/search/jql", payload, &searchResp); err != nil {
+		return nil, fmt.Errorf("jira search: %w", err)
 	}
 
 	results := make([]SearchResultItem, 0, len(searchResp.Issues))
