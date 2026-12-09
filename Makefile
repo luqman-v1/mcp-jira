@@ -1,7 +1,7 @@
 .PHONY: build test check install clean cross
 
 BINARY_NAME=mcp-jira
-VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "0.0.1")
+VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "0.1.0")
 LDFLAGS := -s -w -X 'main.version=$(VERSION)'
 
 build:

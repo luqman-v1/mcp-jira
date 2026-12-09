@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-09
 
 ### Added
 - `create_jira_issue`, `update_jira_issue`, `add_jira_comment`, `transition_jira_issue`, `get_jira_transitions` and `search_jira_users`.

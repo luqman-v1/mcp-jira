@@ -30,8 +30,8 @@ Download the pre-compiled binary for your operating system and architecture from
 
 ```bash
 # Example for macOS Apple Silicon
-curl -sSL https://github.com/luqman-v1/mcp-jira/releases/download/v0.0.1/mcp-jira-v0.0.1-darwin-arm64.tar.gz | tar -xz
-sudo mv mcp-jira-v0.0.1-darwin-arm64/mcp-jira /usr/local/bin/
+curl -sSL https://github.com/luqman-v1/mcp-jira/releases/download/v0.1.0/mcp-jira-v0.1.0-darwin-arm64.tar.gz | tar -xz
+sudo mv mcp-jira-v0.1.0-darwin-arm64/mcp-jira /usr/local/bin/
 ```
 
 ### Option 2: Install via Go
