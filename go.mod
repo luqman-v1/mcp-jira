@@ -2,7 +2,7 @@ module github.com/luqman-v1/mcp-jira
 
 go 1.26.5
 
-require github.com/mark3labs/mcp-go v1.0.0
+require github.com/mark3labs/mcp-go v1.8.0
 
 require (
 	github.com/google/jsonschema-go v0.4.2 // indirect
